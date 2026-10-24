@@ -51,18 +51,18 @@ $digest = (Get-FileHash -LiteralPath (Join-Path downloads $archive) -Algorithm S
 ```powershell
 git diff --cached --check
 git diff --cached --stat
-git commit -m "chore(release): 完善文档文案并完成 1.0.6 市场发布前校验"
-git tag -a v1.0.6 -m "自动代理插件 1.0.6"
+git commit -m "chore(release): 适配 DSH 0.2.1-rc.3 并发布 1.0.7"
+git tag -a v1.0.7 -m "自动代理插件 1.0.7"
 ```
 
 发布操作须分别检查提交、远程分支、标签和 Release；仅生成 tgz 不会发布它。后续使用当前实际分支推送，不覆盖远程已有历史。
 
 ## 发布来源
 
-推荐将 `dsh-plugin-auto-proxy-1.0.6.tgz` 和 `SHA256SUMS-1.0.6` 作为 GitHub `v1.0.6` Release 附件。它们已包含运行所需代码，无需安装期间构建。提交市场条目时，tarball 使用固定标签的 HTTPS 地址：
+推荐将 `dsh-plugin-auto-proxy-1.0.7.tgz` 和 `SHA256SUMS-1.0.7` 作为 GitHub `v1.0.7` Release 附件。它们已包含运行所需代码，无需安装期间构建。提交市场条目时，tarball 使用固定标签的 HTTPS 地址：
 
 ```text
-https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.6/dsh-plugin-auto-proxy-1.0.6.tgz
+https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.7/dsh-plugin-auto-proxy-1.0.7.tgz
 ```
 
 每次发布后都要验证下载与本地 SHA256 一致。不要把带版本文件名放到 `releases/latest/download/`，否则下次发版后链接可能失效。
@@ -84,7 +84,7 @@ category: dev
 description:
   en: Connects DSH to local HTTP proxies automatically via a loopback relay. No TUN, no env vars, zero-restart switching, with sidebar/composer dock controls and live topology.
   zh: DSH 自动代理：自动识别本机代理端口，固定本地入口无感热切换，免 TUN、免改环境变量、无需重启 DSH。支持侧栏、底栏工作台与输入框胶囊一键启停，内嵌链路拓扑图。
-tarball: https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.6/dsh-plugin-auto-proxy-1.0.6.tgz
+tarball: https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.7/dsh-plugin-auto-proxy-1.0.7.tgz
 ```
 
 目前尚未提交目录 PR。合并和收录时间由目录维护者及其流水线决定。
