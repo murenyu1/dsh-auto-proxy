@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import http from 'node:http';
 import net from 'node:net';
-import { normalizeProxy, readConfig } from '../config.mjs';
-import { discover, portsFromYaml, proxiesFromRegistry } from '../lib/discovery.mjs';
+import { DEFAULTS, normalizeProxy, readConfig } from '../config.mjs';
+import { discover, portsFromYaml, proxiesFromRegistry, proxiesFromScutil } from '../lib/discovery.mjs';
 import { probeProxy } from '../lib/probe.mjs';
 import { createRelay } from '../lib/relay.mjs';
 import { ProxyController } from '../lib/controller.mjs';
@@ -18,6 +18,9 @@ test('只接受无凭据的本机 HTTP 代理，拒绝远程、SOCKS、路径和
   for (const url of ['socks5://127.0.0.1:1080', 'http://example.com:7897', 'http://user:secret@127.0.0.1:7897', 'http://127.0.0.1:7897/x', 'http://127.0.0.1:7897/?x=1', '127.0.0.1:0', '127.0.0.1:65536', '127.0.0.1:7897\r\nHost: evil']) assert.throws(() => normalizeProxy(url), /代理/);
   assert.throws(() => readConfig({ interval: 0 }), /间隔/);
   assert.equal(readConfig({ enabled: { get: () => true } }).enabled, true);
+  // 装完即可用：默认配置必须是“已启用”，否则市场安装后插件静默不工作。
+  assert.equal(readConfig({}).enabled, true);
+  assert.equal(DEFAULTS.enabled, true);
 });
 
 test('端口解析不会把 SOCKS、控制接口、嵌套字段或订阅当作代理', () => {
@@ -32,6 +35,16 @@ test('自动发现优先 Clash 配置、去重；手动地址不扫描其他候�
   assert.equal(candidates.filter(item => item.url.endsWith(':7897')).length, 1);
   const manual = await discover({ manualProxy: '127.0.0.1:4444', readFile: () => { throw new Error('不应读取'); } });
   assert.deepEqual(manual, [{ url: 'http://127.0.0.1:4444', source: '手动指定' }]);
+});
+
+test('macOS 系统代理与环境变量也是有效来源', async () => {
+  assert.deepEqual(proxiesFromScutil('HTTPEnable : 1\nHTTPProxy : 127.0.0.1\nHTTPPort : 7897\nHTTPSEnable : 1\nHTTPSProxy : 127.0.0.1\nHTTPSPort : 7897\n'), ['http://127.0.0.1:7897']);
+  assert.deepEqual(proxiesFromScutil('HTTPEnable : 0\nHTTPProxy : 127.0.0.1\nHTTPPort : 7897\n'), []);
+  const missing = async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); };
+  const mac = await discover({ platform: 'darwin', readFile: missing, run: async cmd => ({ stdout: cmd === 'scutil' ? 'HTTPSEnable : 1\nHTTPSProxy : 127.0.0.1\nHTTPSPort : 7899\n' : '' }) });
+  assert.ok(mac.some(item => item.url === 'http://127.0.0.1:7899' && item.source === 'macOS 系统代理'));
+  const fromEnv = await discover({ platform: 'linux', readFile: missing, env: { HTTPS_PROXY: 'http://127.0.0.1:7897' } });
+  assert.deepEqual(fromEnv, [{ url: 'http://127.0.0.1:7897', source: '环境变量 HTTPS_PROXY' }]);
 });
 
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -107,13 +120,29 @@ test('运行中开启、修改端口、关闭和卸载恢复原网络策略', as
   } finally { await controller.dispose(); }
 });
 
-test('GitHub 不可达时断开上游，后续自动检测可恢复', async () => {
+test('GitHub 不可达时不接管 DSH 网络，后续自动检测可恢复', async () => {
   let works = false;
   const { controller, events } = fixture({ probe: async () => { if (!works) throw new Error('断网'); return { status: 200 }; } });
   try {
     await controller.sync({ enabled: true }); await controller.pending;
-    assert.equal(controller.snapshot().phase, 'offline'); assert.equal(events.at(-1), undefined);
+    assert.equal(controller.snapshot().phase, 'offline');
+    assert.equal(events.includes('install'), false, '未找到可用端口时不能改写 DSH 代理策略');
+    assert.equal(controller.snapshot().entry, null);
     works = true; await controller.refresh(); assert.equal(controller.snapshot().phase, 'connected');
+    assert.equal(events.filter(item => item === 'install').length, 1);
+  } finally { await controller.dispose(); }
+});
+
+test('已连通后探测失败会退回直连并关闭本机入口', async () => {
+  let works = true;
+  const { controller, events } = fixture({ probe: async () => { if (!works) throw new Error('断网'); return { status: 200 }; } });
+  try {
+    await controller.sync({ enabled: true }); await controller.pending;
+    assert.equal(controller.snapshot().phase, 'connected');
+    works = false; await controller.refresh();
+    assert.equal(controller.snapshot().phase, 'offline');
+    assert.equal(controller.snapshot().entry, null);
+    assert.deepEqual(events.slice(-2), ['restore', 'close']);
   } finally { await controller.dispose(); }
 });
 
@@ -129,13 +158,15 @@ test('修改检测间隔立即应用，不继续等待旧的长间隔，也不�
   } finally { await controller.dispose(); }
 });
 
-test('关闭时取消未完成检测，不会在后台重新连接或泄漏原生策略', async () => {
+test('关闭时取消未完成检测，不会在后台重新连接或改写原生策略', async () => {
   const { controller, events } = fixture({ probe: (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('cancel')), { once: true })) });
   await controller.sync({ enabled: true });
   await new Promise(resolve => setImmediate(resolve));
   await controller.sync({ enabled: false });
   assert.equal(controller.snapshot().phase, 'disabled');
-  assert.equal(events.filter(item => item === 'restore').length, 1);
+  assert.equal(events.includes('install'), false);
+  assert.equal(events.includes('restore'), false);
+  assert.ok(events.includes('close'), '未接管时也必须关闭本机入口');
   await controller.dispose();
 });
 
@@ -143,11 +174,11 @@ test('拒绝重复实例；配置错误或原生策略未生效时不宣称连�
   const first = fixture(); const second = fixture();
   try {
     await first.controller.sync({ enabled: true }); await first.controller.pending;
-    await second.controller.sync({ enabled: true }); assert.equal(second.controller.snapshot().phase, 'error');
+    await second.controller.sync({ enabled: true }); await second.controller.pending; assert.equal(second.controller.snapshot().phase, 'error');
     await first.controller.sync({ enabled: true, manualProxy: 'socks5://127.0.0.1:7898' }); assert.equal(first.controller.snapshot().phase, 'error');
     assert.ok(first.events.includes('restore'));
   } finally { await first.controller.dispose(); await second.controller.dispose(); }
   const bad = fixture({ native: { installProxyFromEnvironment: async () => async () => {}, proxyRouteFor: () => ({ proxied: false }) } });
-  try { await bad.controller.sync({ enabled: true }); assert.equal(bad.controller.snapshot().phase, 'error'); }
+  try { await bad.controller.sync({ enabled: true }); await bad.controller.pending; assert.equal(bad.controller.snapshot().phase, 'error'); }
   finally { await bad.controller.dispose(); }
 });

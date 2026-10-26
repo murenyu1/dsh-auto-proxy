@@ -1,8 +1,8 @@
-export const DEFAULTS = { enabled: false, manualProxy: '', interval: 10 };
+export const DEFAULTS = { enabled: true, manualProxy: '', interval: 10 };
 
 export function createConfig(z) {
   return z.object({
-    enabled: z.boolean().default(false).volatile(),
+    enabled: z.boolean().default(true).volatile(),
     manualProxy: z.string().default('').volatile(),
     interval: z.number().min(5).max(300).step(1).default(10).volatile()
   });

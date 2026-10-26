@@ -193,17 +193,20 @@ test('拒绝浏览器 Origin 请求和无效目标端口', async () => {
 });
 
 test('控制器在探测前过滤自己的入口，不选择回环上游', async () => {
-  let probes = 0, entry;
+  const entry = 'http://127.0.0.1:45678';
+  const probed = [];
   const controller = new ProxyController({
     native: {
-      installProxyFromEnvironment: async env => { entry = env.get('http_proxy').value; return async () => {}; },
+      installProxyFromEnvironment: async () => async () => {},
       proxyRouteFor: () => ({ proxied: true, proxy: entry }), proxyEnvironmentForChild: () => ({})
     },
-    discovery: async () => [{ url: entry, source: '手动指定' }],
-    probe: async () => { probes++; return { status: 200 }; }
+    discovery: async () => [{ url: entry, source: '本机入口' }, { url: 'http://127.0.0.1:7897', source: '手动指定' }],
+    probe: async url => { probed.push(url); throw new Error('不可用'); },
+    relayFactory: async () => ({ url: entry, setUpstream: () => {}, close: async () => {} })
   });
   try {
     await controller.sync({ enabled: true }); await controller.pending;
-    assert.equal(controller.snapshot().phase, 'offline'); assert.equal(probes, 0);
+    assert.deepEqual(probed, ['http://127.0.0.1:7897'], '绝不能把自己的入口当成上游去探测');
+    assert.equal(controller.snapshot().phase, 'offline');
   } finally { await controller.dispose(); }
 });

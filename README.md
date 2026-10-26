@@ -5,7 +5,7 @@
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DSH >=0.2.1-rc.2" src="https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2-4d6bfe?style=flat-square" /></a>
   <a href="https://nodejs.org"><img alt="Node >=20" src="https://img.shields.io/badge/Node-%3E%3D20-339933?style=flat-square" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" /></a>
-  <a href="https://github.com/murenyu1/dsh-auto-proxy"><img alt="Version 1.0.7" src="https://img.shields.io/badge/Version-1.0.7-blue?style=flat-square" /></a>
+  <a href="https://github.com/murenyu1/dsh-auto-proxy"><img alt="Version 1.0.8" src="https://img.shields.io/badge/Version-1.0.8-blue?style=flat-square" /></a>
 </div>
 
 ---
@@ -44,19 +44,20 @@
 ## 🚀 安装与使用
 
 ### 官方 DSH Desktop 桌面端（推荐）
-在 DSH 桌面端的 **设置 → 插件** 中，通过“本地安装包”选择 `dsh-plugin-auto-proxy-1.0.7.tgz` 安装即可。
+在 DSH 桌面端的 **设置 → 插件** 中，通过“本地安装包”选择 `dsh-plugin-auto-proxy-1.0.8.tgz` 安装即可。
 
 ### 命令行部署（Web Profile）
 在安装包所在目录执行：
 ```sh
-dsh plugin --profile web add ./dsh-plugin-auto-proxy-1.0.7.tgz --ignore-scripts
+dsh plugin --profile web add ./dsh-plugin-auto-proxy-1.0.8.tgz --ignore-scripts
 ```
 安装后硬刷新浏览器页面（`Ctrl + F5` 或 `Cmd + Shift + R`）。
 
 ### 使用步骤
 1. 正常打开你的代理软件（如 Clash Verge）。
-2. 在 DSH 任意入口（侧边栏、底栏工作台、输入框底部胶囊或插件配置）打开**“开启自动代理”**。
+2. 安装后插件即自动开启并探测本机代理端口；若你之前手动关过，可在 DSH 任意入口（侧边栏、底栏工作台、输入框底部胶囊或插件配置）打开**“开启自动代理”**。
 3. 拓扑图变绿显示“已连接”，即可正常使用。
+4. 若显示“未找到端口”，请确认代理软件已启动且开放了本机 HTTP／混合代理端口；也可在设置里手动填写端口后点击“保存并应用”。
 
 ## ⚠️ 边界与限制
 

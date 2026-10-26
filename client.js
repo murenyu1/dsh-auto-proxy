@@ -110,7 +110,7 @@ window.__ModuleLoader__.load({
         busy: this.busy,
         form: this.controller?.store ? this.controller.store.getSnapshot() : {
           writable: true, saving: false, dirty: false, invalid: false,
-          enabled: false, manualProxy: '', interval: '10'
+          enabled: true, manualProxy: '', interval: '10'
         }
       });
 
@@ -340,6 +340,14 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function linkText(phase, enabled) {
+      if (!enabled) return '未启用';
+      if (phase === 'checking') return '正在检测…';
+      if (phase === 'offline') return '未找到端口';
+      if (phase === 'error') return '检测失败';
+      return '未连接';
+    }
+
     function TopologyDiagram({ status, enabled }) {
       const isOnline = enabled && status?.phase === 'connected';
       const nodeStyle = {
@@ -378,7 +386,7 @@ window.__ModuleLoader__.load({
         h('span', { style: arrowStyle }, '➔'),
         h('div', { style: nodeStyle },
           h('span', { style: { fontSize: 10, color: 'var(--dsw-alias-label-secondary, #8b949e)' } }, '本机代理'),
-          h('span', { style: { fontWeight: 500 } }, status?.upstream ? status.upstream : (enabled ? '正在检测…' : '未连接'))
+          h('span', { style: { fontWeight: 500 } }, status?.upstream ? status.upstream : linkText(status?.phase, enabled))
         ),
         h('span', { style: arrowStyle }, '➔'),
         h('div', { style: nodeStyle },
@@ -497,7 +505,8 @@ window.__ModuleLoader__.load({
             h(ToggleSwitch, {
               checked: state.enabled,
               disabled,
-              onChange: event => controller.actions.edit('enabled', String(event.target.checked)),
+              // 与侧栏开关一致：点击即保存，避免“看起来已开启、实际未生效”。
+              onChange: event => { controller.actions.edit('enabled', String(event.target.checked)); controller.actions.save(); },
               label: '开启自动代理服务',
               subtitle: '启用后 DSH 将通过本机代理访问 GitHub 及外部模型服务'
             })
@@ -550,13 +559,15 @@ window.__ModuleLoader__.load({
           // 重新检测按钮（必须为直接包含在主容器 children 中的 button，保证测试与交互契约）
           h('button', {
             type: 'button',
-            disabled: busy || !status?.entry,
+            disabled: busy || !state.enabled,
             onClick: onRefresh,
-            style: styles.button(busy || !status?.entry)
+            style: styles.button(busy || !state.enabled)
           }, busy ? '正在检测…' : '重新检测'),
 
-          h('p', { style: { margin: 0, fontSize: 11, color: 'var(--dsw-alias-label-secondary, #8b949e)', lineHeight: 1.5 } },
-            '提示：代理状态在右侧边栏、下侧边栏和插件设置页中实时同步。关闭后恢复 DSH 原网络策略。检测成功代表 GitHub HTTPS 可达。'
+          h('p', { style: { margin: 0, fontSize: 11, color: state.dirty ? 'var(--dsw-alias-brand-primary, #58a6ff)' : 'var(--dsw-alias-label-secondary, #8b949e)', lineHeight: 1.5 } },
+            state.dirty
+              ? '● 有未保存更改：手动代理地址或检测间隔修改后，请点击下方「保存并应用」才会生效。'
+              : '提示：开启后插件会自动探测本机代理端口并接入；若未找到可用端口，DSH 仍按直连工作。状态在右侧边栏、下侧边栏和插件设置页中实时同步。'
           )
         )
       );
