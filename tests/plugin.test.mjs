@@ -10,29 +10,59 @@ test('状态接口先做 DSH Connection 鉴权，只接受 GET/POST', async () =
   source = source.replace("import { createConfig } from './config.mjs';", 'const createConfig = () => ({});');
   source = source.replace("'./lib/controller.mjs'", JSON.stringify(new URL('../lib/controller.mjs', import.meta.url).href));
   const { apply } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
-  let route, rejection = 403;
+  let route, rejection = 403, legacyCalls = 0;
+  const connection = { requestRejection: () => { legacyCalls++; return rejection; } };
   const cleanups = [];
   const ctx = {
     effect: callback => { cleanups.push(callback()); },
     inject: (_keys, callback) => callback({
-      connection: { requestRejection: () => rejection },
+      connection,
       webServer: { register: value => { route = value; return () => {}; } },
       effect: callback => { cleanups.push(callback()); }
     })
   };
   apply(ctx, { enabled: false });
-  const call = async method => {
+  const call = async (method, peer) => {
     let status, data;
-    await route.handler({ method }, { setHeader() {}, writeHead: code => { status = code; }, end: body => { data = JSON.parse(body); } });
+    await route.handler({ method }, { setHeader(key, value) { assert.equal(key, 'allow'); assert.equal(value, 'GET, POST'); }, writeHead(code, headers) { status = code; assert.equal(headers['cache-control'], 'no-store'); }, end: body => { data = JSON.parse(body); } }, peer);
     return { status, data };
   };
   try {
+    assert.equal(route.auth, 'required');
+    assert.equal(route.path, '/plugins/auto-proxy/state');
     assert.equal((await call('GET')).status, 403);
     assert.equal((await call('POST')).status, 403);
     rejection = undefined;
     assert.equal((await call('GET')).data.phase, 'disabled');
     assert.equal((await call('POST')).status, 202);
     assert.equal((await call('DELETE')).status, 405);
+    const before = legacyCalls;
+    const owner = { principal: { kind: 'owner' }, signal: new AbortController().signal };
+    for (const method of ['GET', 'POST']) {
+      const ok = method === 'GET' ? 200 : 202;
+      connection.admit = () => ({ rejection: 401 });
+      assert.equal((await call(method, owner)).status, ok);
+      connection.admit = () => ({ peer: owner });
+      assert.equal((await call(method)).status, ok);
+      for (const peer of [null, {}, { ...owner, principal: { kind: 'guest' } }, { ...owner, signal: AbortSignal.abort() }]) {
+        assert.equal((await call(method, peer)).status, 403);
+        connection.admit = () => ({ peer });
+        assert.equal((await call(method)).status, 403);
+        connection.admit = () => ({ peer: owner });
+      }
+      for (const status of [401, 403, 503]) {
+        connection.admit = () => ({ rejection: status, peer: owner });
+        assert.equal((await call(method)).status, status);
+      }
+      for (const admit of [() => undefined, () => ({ rejection: 200 }), () => { throw Error('secret'); }]) {
+        connection.admit = admit;
+        assert.equal((await call(method)).status, 503);
+      }
+    }
+    assert.equal(legacyCalls, before);
+    delete connection.admit;
+    delete connection.requestRejection;
+    assert.equal((await call('POST')).status, 503);
   } finally { for (const cleanup of cleanups.reverse()) await cleanup?.(); }
 });
 
@@ -159,4 +189,3 @@ test('右侧边栏、底部胶囊与插件面板共享 ProxyStateHub 状态并�
 
   for (const cleanup of cleanups.reverse()) cleanup?.();
 });
-

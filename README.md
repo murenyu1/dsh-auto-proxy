@@ -2,10 +2,10 @@
   <h1>dsh-plugin-auto-proxy</h1>
   <p><b>让 DeepSeek Harness 自动走本机 HTTP／混合代理，免配 TUN 虚拟网卡，免改环境变量，免重启 DSH</b></p>
 
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DSH >=0.2.1-rc.2" src="https://img.shields.io/badge/DSH-%3E%3D0.2.1--rc.2-4d6bfe?style=flat-square" /></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DSH 0.2.x / 0.3.x" src="https://img.shields.io/badge/DSH-0.2.x%20%2F%200.3.x-4d6bfe?style=flat-square" /></a>
   <a href="https://nodejs.org"><img alt="Node >=20" src="https://img.shields.io/badge/Node-%3E%3D20-339933?style=flat-square" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" /></a>
-  <a href="https://github.com/murenyu1/dsh-auto-proxy"><img alt="Version 1.0.8" src="https://img.shields.io/badge/Version-1.0.8-blue?style=flat-square" /></a>
+  <a href="https://github.com/murenyu1/dsh-auto-proxy"><img alt="Version 1.0.9" src="https://img.shields.io/badge/Version-1.0.9-blue?style=flat-square" /></a>
 </div>
 
 ---
@@ -44,12 +44,12 @@
 ## 🚀 安装与使用
 
 ### 官方 DSH Desktop 桌面端（推荐）
-在 DSH 桌面端的 **设置 → 插件** 中，通过“本地安装包”选择 `dsh-plugin-auto-proxy-1.0.8.tgz` 安装即可。
+在 DSH 桌面端的 **设置 → 插件** 中，通过“本地安装包”选择 `dsh-plugin-auto-proxy-1.0.9.tgz` 安装即可。
 
 ### 命令行部署（Web Profile）
 在安装包所在目录执行：
 ```sh
-dsh plugin --profile web add ./dsh-plugin-auto-proxy-1.0.8.tgz --ignore-scripts
+dsh plugin --profile web add ./dsh-plugin-auto-proxy-1.0.9.tgz --ignore-scripts
 ```
 安装后硬刷新浏览器页面（`Ctrl + F5` 或 `Cmd + Shift + R`）。
 
@@ -62,7 +62,7 @@ dsh plugin --profile web add ./dsh-plugin-auto-proxy-1.0.8.tgz --ignore-scripts
 ## ⚠️ 边界与限制
 
 - **支持的软件**：仅支持提供本机 HTTP／混合代理端口的软件（如 Clash Verge、Mihomo、v2rayN 等）。纯 SOCKS 端口或仅有全局 TUN 虚拟网卡而未开放 HTTP 端口的软件无法接入。
-- **宿主版本**：已在 DeepSeek Harness **0.2.1-rc.2 / 0.2.1-rc.3** 完整验证。
+- **宿主版本**：声明 `>=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-rc.0 <0.4.0-0`。1.0.9 在 Windows 的 **0.3.0-rc.4** 实测宿主接口；其他版本仅做版本匹配与模拟鉴权测试，不代表逐版或桌面 UI 实测。
 - **规则决定出口**：插件只负责把流量送进本机代理端口，具体某个网址走哪个节点、是否被代理规则拦截，由你自己的代理软件规则决定。
 
 ## 🛠️ 开发与本地测试

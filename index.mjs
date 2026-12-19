@@ -7,6 +7,24 @@ export const name = 'auto-proxy';
 export const inject = [];
 export const Config = createConfig(z);
 
+function ownerRejection(peer) {
+  return peer?.principal?.kind === 'owner' && peer.signal?.aborted === false ? undefined : 403;
+}
+
+function requestRejection(connection, req, peer) {
+  try {
+    if (peer !== undefined) return ownerRejection(peer);
+    if (connection.admit !== undefined) {
+      const admission = connection.admit(req);
+      if (!('rejection' in admission)) return ownerRejection(admission.peer);
+      return [401, 403, 503].includes(admission.rejection) ? admission.rejection : 503;
+    }
+    // Legacy Connection returns undefined only after successful authentication.
+    const status = connection.requestRejection(req);
+    return status === undefined || [401, 403, 503].includes(status) ? status : 503;
+  } catch { return 503; }
+}
+
 export function apply(ctx, config) {
   const logger = typeof ctx.logger === 'function' ? ctx.logger('auto-proxy') : console;
   const controller = new ProxyController({ native, logger });
@@ -30,10 +48,10 @@ export function apply(ctx, config) {
   }, 'auto-proxy: native proxy lifecycle');
   ctx.inject(['webServer', 'connection'], web => {
     web.effect(() => web.webServer.register({
-      kind: 'exact', path: '/plugins/auto-proxy/state',
-      handler: async (req, res) => {
+      kind: 'exact', path: '/plugins/auto-proxy/state', auth: 'required',
+      handler: async (req, res, peer) => {
         const send = (code, data) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
-        const rejection = web.connection.requestRejection(req);
+        const rejection = requestRejection(web.connection, req, peer);
         if (rejection !== undefined) return send(rejection, { error: '无权访问当前 DSH 连接。' });
         if (req.method === 'GET') return send(200, controller.snapshot());
         if (req.method === 'POST') {

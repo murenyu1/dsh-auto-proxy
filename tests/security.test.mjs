@@ -142,9 +142,15 @@ test('拒绝入口自循环，包括 localhost 和 IPv6 别名', async () => {
 
 test('没有可信来源时不探测任何常用端口', async () => {
   const missing = Object.assign(new Error('missing'), { code: 'ENOENT' });
-  assert.deepEqual(await discover({ platform: 'test', readFile: async () => { throw missing; } }), []);
-  const candidates = await discover({ platform: 'win32', readFile: async () => { throw missing; }, run: async () => ({ stdout: '' }) });
+  assert.deepEqual(await discover({ platform: 'test', env: {}, readFile: async () => { throw missing; } }), []);
+  const candidates = await discover({ platform: 'win32', env: {}, readFile: async () => { throw missing; }, run: async () => ({ stdout: '' }) });
   assert.deepEqual(candidates, []);
+});
+
+test('代理发现只接受回环地址，不向远端发起请求', async () => {
+  await assert.rejects(discover({ manualProxy: 'http://example.org:7890' }));
+  const candidates = await discover({ platform: 'test', env: { HTTPS_PROXY: 'http://example.org:7890', HTTP_PROXY: 'http://127.0.0.1:7890' } });
+  assert.deepEqual(candidates.map(item => item.url), ['http://127.0.0.1:7890']);
 });
 
 test('读取权限被拒绝时中止发现，不继续扫描', async () => {
