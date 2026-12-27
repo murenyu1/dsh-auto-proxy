@@ -1,17 +1,19 @@
-# 1.0.9 检测与验证记录
+# 1.0.11 检测与验证记录
 
-检测日期：2026-12-19（北京时间）。目标：Windows、DeepSeek Harness 0.3.0-rc.4。
+检测日期：2026-12-28（北京时间）。目标：Windows、DeepSeek Harness 0.4.0-rc.1。
 
 ## 检测结论
 
-真实 Cordis、WebServer 和 Connection 在隔离进程中运行，凭证验证器使用随机内存 cookie，不读取桌面登录信息。旧路由调用已移除的 `connection.requestRejection` 抛错，宿主响应 HTTP 400。改用 `auth: 'required'` 和有效 owner Peer 后，GET 200，POST 202 后重新连接且 `checkedAt` 更新，DELETE 405。GET/POST 缺失或伪造 cookie 返回 401，恶意 Host、Origin、跨站请求返回 403。
+在 DSH 0.4.0-rc.1 桌面运行时中完成解包隔离宿主验收与真机装包验证。真实 Cordis、WebServer 和 Connection 验证 `auth: 'required'` 与有效 owner Peer 校验：GET 200，POST 202 后重新连接且 `checkedAt` 更新，DELETE 405；缺失/伪造 cookie 返回 401，恶意 Host/Origin/跨站返回 403。
 
-宿主 `evaluatePluginCompatibility` 对完整清单及仅 peer 清单验证 0.2.1-rc.2、rc.3、0.2.1、0.2.9、0.3.0-rc.4、0.3.0、0.3.1-rc.1、0.3.1，排除 0.2.1-rc.1、0.3.0-beta.1、0.4.0-rc.1 和 0.4.0。除 0.3.0-rc.4 外均非真机实测；旧版 `requestRejection` 和无第三参数的 `admit` 由模拟测试覆盖。发布与市场更新流程见 [RELEASING.md](RELEASING.md)。
+宿主 `evaluatePluginCompatibility` 对完整清单及仅 peer 清单验证 `0.2.1-rc.2`、`rc.3`、`0.2.1`、`0.2.9`、`0.3.0-rc.4`、`0.3.0`、`0.3.1-rc.1`、`0.3.1`、`0.4.0-rc.1`、`0.4.0`、`0.4.1`，排除 `0.2.1-rc.1`、`0.3.0-beta.1`、`0.4.0-rc.0`、`0.5.0-rc.1`、`0.5.0`。除 0.4.0-rc.1（及历史 0.3.0-rc.4）外均非真机实测；旧版 `requestRejection` 和无第三参数的 `admit` 由模拟测试覆盖。发布与市场更新流程见 [RELEASING.md](RELEASING.md)。
 
 ## 发现与版本演进
 
 | 版本 | 重点改动与验证 |
 | --- | --- |
+| 1.0.11 | 全面审核修复：侧栏离线可重试、补齐状态/警告/校验提示、修复前端默认开关与重复轮询及版本硬编码、优化后台健康巡检消除 UI 闪烁与每 10 秒拉起 PowerShell 开销、延迟绑定中继端口、持久保留 `baseWarnings` 并修正空 `no_proxy` 遮蔽问题、补齐 macOS Clash Verge 路径；41 项测试、解包宿主隔离验证及 DSH 0.4.0-rc.1 真机装包验收全过 |
+| 1.0.10 | 适配 DSH 0.4.0-rc.1：扩展 `engines.dsh` 与 `@deepseek-ai/dsh-http-proxy` 兼容范围至 `0.4.x` 并更新版本边界测试 |
 | 1.0.9 | 修复 DSH 0.3.0-rc.4 移除 `connection.requestRejection` 导致的状态接口 HTTP 400：改用 `auth: 'required'` 与有效 `owner` Peer 校验并 fail-closed 兼容旧鉴权；同步 0.2.x/0.3.x 正式与 RC 版本声明；37 项测试、真实宿主隔离验证及 DSH 0.3.0-rc.4 原生插件管理器真机装包与 UI 验收全过 |
 | 1.0.8 | 修复市场重装后"无法自动检测、连接代理端口"：默认启用（`enabled: true`），改为先探测后接管，探测失败不改写 DSH 网络策略；已连通失效自动退回直连；新增 macOS `scutil --proxy` 与环境变量两种端口来源；设置卡片开关改为一键保存并加未保存提示；36 项测试全过 |
 | 1.0.6 | 优化侧边栏按钮交互，消除重复开关，操作区新增“📋 复制入口”快捷操作；基于 `ui-ux-pro-max` 看板规范消除多余留白；文案全面优化为 DSH 社区自然极简风格；34 项测试全过 |
@@ -23,10 +25,10 @@
 
 ## 本轮检查
 
-- 自动化测试：37 项通过，0 失败，0 跳过。含失效和非 owner Peer、鉴权异常不降级与回环地址限制。
+- 自动化测试：41 项通过，0 失败，0 跳过。含失效和非 owner Peer、鉴权异常不降级、回环地址限制、后台巡检不闪烁且跳过冗余扫描、启动代理告警持久保留、空 `no_proxy` 处理及前端离线重试/防重复轮询等回归测试。
 - 全部 JavaScript 语法检查通过（`node --check` 无报错）。
-- 默认启用验证：`readConfig({}).enabled === true`、`DEFAULTS.enabled === true`，新装即自动探测，无需先手动开启并保存。
-- 不接管验证：探测全部失败时 `install` 事件为 0、`entry` 为 `null`，DSH 保持直连；已连通后代理失效时自动 `restore` + 关闭本机入口。
+- 默认启用验证：`readConfig({}).enabled === true`、`DEFAULTS.enabled === true`，前端 `enabled` 默认格式化为 `'true'`，新装即自动探测，无需先手动开启并保存。
+- 不接管验证：探测全部失败时 `install` 事件为 0、`entry` 为 `null`、不空转绑定本地端口，DSH 保持直连；已连通后代理失效时自动 `restore` + 关闭本机入口。
 - 真实系统联调：自动发现 `http://127.0.0.1:7897`，通过 GitHub HTTPS 探测和接管后 Node fetch 检查（均返回 200）。未向私网地址发送请求。
 - 隐私与安全核验：
   - 本地中继仅监听 `127.0.0.1` 回环地址，不开放局域网。
@@ -34,12 +36,12 @@
   - 仅按行正则匹配端口数字，绝不读取、不解析、不存储任何用户的节点列表、订阅链接或账号凭据。
   - 零外部遥测，无任何自建后端数据回传。
 - 策略恢复验证：关闭开关或卸载插件后，DSH 原生网络策略与环境变量 100% 恢复。
-- 桌面真机验收：通过 DSH 0.3.0-rc.4 原生插件管理器安装 `dsh-plugin-auto-proxy-1.0.9.tgz`（`1.0.8 → 1.0.9`，`application: applied`，`fiberPhase: active`），实测状态接口无 HTTP 400、侧栏/底栏工作台/输入框胶囊/设置页联动、手动刷新及开关恢复正常。
+- 桌面真机验收：通过 DSH 0.4.0-rc.1 原生插件管理器安装 `dsh-plugin-auto-proxy-1.0.11.tgz`（`1.0.10 → 1.0.11`，`application: applied`，`fiberPhase: active`），实测内置 `web_fetch` 访问 GitHub 返回 HTTP 200，前端槽位全部激活。
 - 打包验收：按发布说明核对文件白名单、源码字节、SHA256 和解包后的宿主检查结果。
 
 ## 未验证及使用边界
 
-- 待市场收录后验证：插件市场更新至 1.0.9 后的市场重装流程。未实测桌面登录流程。
+- 待市场收录后验证：插件市场更新至 1.0.11 后的市场重装流程。未实测桌面登录流程。
 
 - 没有修改 `settings.json`、系统代理、Clash 配置、DSH 安装文件或证书策略。
 - 不提供 SOCKS、PAC、远程代理、代理认证、系统 VPN 管理、TLS 解密或进程级访问隔离。入口只监听回环地址，本机其他进程可能访问它。

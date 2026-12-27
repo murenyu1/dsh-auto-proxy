@@ -1,6 +1,6 @@
 # 发布与市场收录
 
-当前待发布版本：1.0.9。先阅读 [VALIDATION.md](VALIDATION.md) 的已验证范围和限制。本地修复完成不等于已经公开发布或市场更新。
+当前待发布版本：1.0.11。先阅读 [VALIDATION.md](VALIDATION.md) 的已验证范围和限制。本地修复完成不等于已经公开发布或市场更新。
 
 ## 公开仓库
 
@@ -31,7 +31,7 @@ New-Item -ItemType Directory -Path downloads -Force | Out-Null
 npm.cmd pack --ignore-scripts --pack-destination downloads --cache .npm-cache
 ```
 
-将 tgz 解包到空目录，核对文件白名单、逐文件字节及校验和。使用 0.3.0-rc.4 桌面运行时，传入解包后的 `package` 目录，不混用源码副本。需要可访问 GitHub 的本机 HTTP 代理；仅在隔离进程中清除代理变量。检查退出码为 0 且打印 `HOST_CHECK_PASS`。
+将 tgz 解包到空目录，核对文件白名单、逐文件字节及校验和。使用 0.4.0-rc.1 桌面运行时，传入解包后的 `package` 目录，不混用源码副本。需要可访问 GitHub 的本机 HTTP 代理；仅在隔离进程中清除代理变量。检查退出码为 0 且打印 `HOST_CHECK_PASS`。
 
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = '1'
@@ -56,18 +56,18 @@ $digest = (Get-FileHash -LiteralPath (Join-Path downloads $archive) -Algorithm S
 ```powershell
 git diff --cached --check
 git diff --cached --stat
-git commit -m "修复 DSH 状态接口并准备发布 1.0.9"
-git tag -a v1.0.9 -m "自动代理插件 1.0.9"
+git commit -m "全面审核修复前后端缺陷并发布 1.0.11"
+git tag -a v1.0.11 -m "自动代理插件 1.0.11"
 ```
 
 发布操作须分别检查提交、远程分支、标签和 Release；仅生成 tgz 不会发布它。后续使用当前实际分支推送，不覆盖远程已有历史。
 
 ## 发布来源
 
-推荐将 `dsh-plugin-auto-proxy-1.0.9.tgz` 和 `SHA256SUMS-1.0.9` 作为 GitHub `v1.0.9` Release 附件。它们已包含运行所需代码，无需安装期间构建。提交市场条目时，tarball 使用固定标签的 HTTPS 地址：
+推荐将 `dsh-plugin-auto-proxy-1.0.11.tgz` 和 `SHA256SUMS-1.0.11` 作为 GitHub `v1.0.11` Release 附件。它们已包含运行所需代码，无需安装期间构建。提交市场条目时，tarball 使用固定标签的 HTTPS 地址：
 
 ```text
-https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.9/dsh-plugin-auto-proxy-1.0.9.tgz
+https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.11/dsh-plugin-auto-proxy-1.0.11.tgz
 ```
 
 每次发布后都要验证下载与本地 SHA256 一致。不要把带版本文件名放到 `releases/latest/download/`，否则下次发版后链接可能失效。
@@ -89,10 +89,10 @@ category: dev
 description:
   en: Connects DSH to local HTTP proxies automatically via a loopback relay. No TUN, no env vars, zero-restart switching, with sidebar/composer dock controls and live topology.
   zh: DSH 自动代理：自动识别本机代理端口，固定本地入口无感热切换，免 TUN、免改环境变量、无需重启 DSH。支持侧栏、底栏工作台与输入框胶囊一键启停，内嵌链路拓扑图。
-tarball: https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.9/dsh-plugin-auto-proxy-1.0.9.tgz
+tarball: https://github.com/murenyu1/dsh-auto-proxy/releases/download/v1.0.11/dsh-plugin-auto-proxy-1.0.11.tgz
 ```
 
-发布 Release 并提交市场目录 PR 后，待合并确认索引已指向 1.0.9，再人工验证市场重装和 UI；只发布 Release 不会更新固定版本链接。
+发布 Release 并提交市场目录 PR 后，待合并确认索引已指向 1.0.11，再人工验证市场重装和 UI；只发布 Release 不会更新固定版本链接。
 
 ## DSH 原生自定义市场
 

@@ -189,3 +189,116 @@ test('右侧边栏、底部胶囊与插件面板共享 ProxyStateHub 状态并�
 
   for (const cleanup of cleanups.reverse()) cleanup?.();
 });
+
+test('前端默认开关、离线重试按钮、校验提示、防重复轮询与版本号一致', async () => {
+  let plugin, fields;
+  const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const values = { enabled: 'true', manualProxy: 'socks5://bad', interval: '' };
+  const shellState = { writable: true, saving: false, dirty: true, invalid: true };
+  let saved = 0, fetchCalls = 0, injectedEffectCalls = 0;
+  class Form {
+    constructor(_scope, definitions) { fields = definitions; }
+    actions() { return { edit: (key, value) => { values[key] = value; }, save: () => { saved++; }, discard() {} }; }
+    shell() { return { ...shellState }; }
+    field(key) { return { text: values[key] }; }
+    bind(read) { return { subscribe: () => () => {}, getSnapshot: read }; }
+    dispose() {}
+  }
+  const collectedEffects = [];
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
+    useState: value => [typeof value === 'function' ? value() : value, () => {}],
+    useCallback: fn => fn,
+    useEffect: fn => collectedEffects.push(fn)
+  };
+  let failPost = false;
+  vm.runInNewContext(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'), {
+    window: { __ModuleLoader__: { load: entry => { plugin = entry.factory(name => name === 'react' ? React : { SettingsForm: 'NativeForm', SettingsFormModel: Form }); } } },
+    URL, Date,
+    fetch: async (_path, options) => {
+      fetchCalls++;
+      if (failPost && options?.method === 'POST') return { ok: false, status: 503 };
+      return { ok: true, json: async () => ({ phase: 'offline', entry: null, upstream: null, message: '未找到端口详情', warnings: ['辅助警告'] }) };
+    },
+    setInterval: () => 1, clearInterval() {}, AbortController,
+    AbortSignal: { timeout: ms => AbortSignal.timeout(ms), any: signals => AbortSignal.any(signals) },
+    console, setTimeout: () => 1, clearTimeout() {}
+  });
+
+  let registeredTab, registeredDock, registeredCard;
+  const cleanups = [];
+  plugin.apply({
+    configForms: { get: () => ({}), whileServed: (_ids, cb) => cb() },
+    inject: (keys, cb) => {
+      if (keys.includes('betterSidebar')) {
+        cb({
+          betterSidebar: { registerTab: tab => { registeredTab = tab; return () => {}; } },
+          effect: fn => { injectedEffectCalls++; cleanups.push(fn()); }
+        });
+      }
+    },
+    slots: {
+      inject: (_name, cb) => cb(),
+      register: (options, render) => {
+        if (options.name === 'conversation.composer.dock') registeredDock = render;
+        if (options.name === 'plugins.bundle.config') registeredCard = render;
+        return () => {};
+      }
+    },
+    effect: cb => cleanups.push(cb())
+  });
+
+  const walk = (node, list = []) => {
+    if (!node || typeof node !== 'object') return list;
+    list.push(node);
+    for (const child of node.children || []) {
+      if (Array.isArray(child)) child.forEach(item => walk(item, list));
+      else walk(child, list);
+    }
+    return list;
+  };
+
+  try {
+    // 1. enabled 字段默认值必须与后端 DEFAULTS.enabled === true 一致
+    assert.equal(fields.find(f => f.field === 'enabled').format(undefined), 'true');
+    assert.equal(injectedEffectCalls, 1, 'betterSidebar tab 清理应绑定到 injected.effect');
+
+    // 2. Card 挂载时暂停 hub 自身轮询，不重复请求
+    const cardEl = registeredCard({});
+    cardEl.type(cardEl.props);
+    const stopCardPoll = collectedEffects[0]();
+    const stopCardSub = collectedEffects[1]();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fetchCalls, 1, '设置页与 hub 共享轮询，不应双倍发 GET 请求');
+
+    // 3. SidebarPanel 离线时（entry=null）立即检测按钮必须可用，且展示 message/warnings/invalid 与正确版本号
+    const sidebarEl = registeredTab.component();
+    const sidebarTree = sidebarEl.type(sidebarEl.props);
+    const nodes = walk(sidebarTree);
+    const buttons = nodes.filter(n => n.type === 'button');
+    const refreshBtn = buttons.find(b => b.children.includes('↻ 立即检测'));
+    const saveBtn = buttons.find(b => b.children.includes('保存设置'));
+    assert.equal(refreshBtn.props.disabled, false, '已启用但离线时，侧栏立即检测按钮不能被禁用');
+    assert.equal(saveBtn.props.disabled, true, '表单无效时，侧栏保存按钮必须禁用');
+    const allText = nodes.flatMap(n => (n.children || []).filter(c => typeof c === 'string')).join('\n');
+    assert.ok(allText.includes('未找到端口详情'), '侧栏应展示 status.message');
+    assert.ok(allText.includes('辅助警告'), '侧栏应展示 status.warnings');
+    assert.ok(allText.includes('有效的本机 HTTP 代理地址'), '侧栏应展示表单校验错误');
+    assert.ok(allText.includes(`v${manifest.version}`), '侧栏版本号应与 package.json 一致');
+
+    // 4. 侧栏刷新失败不抛出未捕获 rejection
+    failPost = true;
+    refreshBtn.props.onClick();
+    await new Promise(resolve => setImmediate(resolve));
+
+    // 5. 底部胶囊在表单无效时禁止触发 toggleEnabled 保存
+    const dockEl = registeredDock({});
+    const dockTree = dockEl.type(dockEl.props);
+    dockTree.props.onClick();
+    assert.equal(saved, 0, '表单非法时点击底部胶囊不应强行保存');
+
+    stopCardSub?.();
+    stopCardPoll?.();
+  } finally { for (const cleanup of cleanups.reverse()) cleanup?.(); }
+});

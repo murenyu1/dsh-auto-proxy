@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     const { SettingsForm, SettingsFormModel } = require('@deepseek-ai/dsh-client-ui-primitives');
     const h = React.createElement;
     const PACKAGE = 'dsh-plugin-auto-proxy';
+    const VERSION = '1.0.11';
     const labels = {
       disabled: '已关闭',
       waiting: '等待代理',
@@ -72,7 +73,7 @@ window.__ModuleLoader__.load({
     class Controller {
       constructor(scope) {
         this.form = new SettingsFormModel(scope, [
-          { field: 'enabled', format: value => String(value ?? false), parse: text => ['true', 'false'].includes(text) ? { kind: 'set', value: text === 'true' } : undefined },
+          { field: 'enabled', format: value => String(value ?? true), parse: text => ['true', 'false'].includes(text) ? { kind: 'set', value: text === 'true' } : undefined },
           { field: 'manualProxy', format: value => value ?? '', parse: text => { try { if (/[\x00-\x1f\x7f]/.test(text)) return undefined; if (text.trim()) { const url = new URL(text.includes('://') ? text.trim() : `http://${text.trim()}`); if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || Number(url.port || 80) < 1 || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return undefined; } return { kind: 'set', value: text.trim() }; } catch { return undefined; } } },
           { field: 'interval', format: value => String(value ?? 10), parse: text => Number.isInteger(Number(text)) && Number(text) >= 5 && Number(text) <= 300 ? { kind: 'set', value: Number(text) } : undefined }
         ]);
@@ -91,6 +92,8 @@ window.__ModuleLoader__.load({
         this.listeners = new Set();
         this.pollTimer = null;
         this.abortController = null;
+        this.externalPollers = 0;
+        this.toggleTimer = null;
         if (controller && controller.store && controller.store.subscribe) {
           this.unsubForm = controller.store.subscribe(() => this.notify());
         }
@@ -100,8 +103,24 @@ window.__ModuleLoader__.load({
         if (this.unsubForm) {
           try { this.unsubForm(); } catch {}
         }
+        if (this.toggleTimer) {
+          clearTimeout(this.toggleTimer);
+          this.toggleTimer = null;
+        }
         this.stopPolling();
         this.listeners.clear();
+      }
+
+      setExternalPoller(active) {
+        if (active) {
+          this.externalPollers++;
+          this.stopPolling();
+        } else {
+          this.externalPollers = Math.max(0, this.externalPollers - 1);
+          if (this.externalPollers === 0 && this.listeners.size > 0 && !this.pollTimer) {
+            this.startPolling();
+          }
+        }
       }
 
       getSnapshot = () => ({
@@ -116,7 +135,7 @@ window.__ModuleLoader__.load({
 
       subscribe = (listener) => {
         this.listeners.add(listener);
-        if (this.listeners.size === 1 && !this.pollTimer) {
+        if (this.listeners.size === 1 && !this.pollTimer && this.externalPollers === 0) {
           this.startPolling();
         }
         return () => {
@@ -214,16 +233,19 @@ window.__ModuleLoader__.load({
       async toggleEnabled() {
         if (!this.controller) return;
         const snap = this.controller.store.getSnapshot();
+        if (!snap.writable || snap.saving || snap.invalid) return;
         const next = !snap.enabled;
         this.controller.actions.edit('enabled', String(next));
         this.controller.actions.save();
         this.notify();
-        setTimeout(async () => {
+        if (this.toggleTimer) clearTimeout(this.toggleTimer);
+        this.toggleTimer = setTimeout(async () => {
+          this.toggleTimer = null;
           try {
             const data = await this.request('GET');
             this.setStatus(data);
           } catch {}
-        }, 150);
+        }, 1100);
       }
     }
 
@@ -415,10 +437,11 @@ window.__ModuleLoader__.load({
         return response.json();
       }, []);
 
-      // 保持测试契约：第一个 useEffect 启动带 abort 的轮询并在返回时 abort
+      // 保持测试契约：第一个 useEffect 启动带 abort 的轮询并在返回时 abort；同时暂停 hub 重复轮询
       React.useEffect(() => {
         const abort = new AbortController();
         let active = true, pending = false;
+        if (hub && hub.setExternalPoller) hub.setExternalPoller(true);
         const read = async () => {
           if (pending) return;
           pending = true;
@@ -444,6 +467,7 @@ window.__ModuleLoader__.load({
           active = false;
           abort.abort();
           clearInterval(timer);
+          if (hub && hub.setExternalPoller) hub.setExternalPoller(false);
         };
       }, [request, hub]);
 
@@ -496,7 +520,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: styles.badge(theme) },
               h('span', { style: { width: 7, height: 7, borderRadius: '50%', backgroundColor: theme.dot } }),
-              labels[status?.phase] || '正在读取…'
+              theme.text
             )
           ),
 
@@ -506,7 +530,7 @@ window.__ModuleLoader__.load({
               checked: state.enabled,
               disabled,
               // 与侧栏开关一致：点击即保存，避免“看起来已开启、实际未生效”。
-              onChange: event => { controller.actions.edit('enabled', String(event.target.checked)); controller.actions.save(); },
+              onChange: event => { controller.actions.edit('enabled', String(event.target.checked)); if (!state.invalid) controller.actions.save(); },
               label: '开启自动代理服务',
               subtitle: '启用后 DSH 将通过本机代理访问 GitHub 及外部模型服务'
             })
@@ -619,7 +643,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { style: styles.badge(theme) },
             h('span', { style: { width: 6, height: 6, borderRadius: '50%', backgroundColor: theme.dot } }),
-            labels[status?.phase] || '读取中'
+            theme.text
           )
         ),
 
@@ -627,7 +651,7 @@ window.__ModuleLoader__.load({
         h('div', { style: styles.section },
           h(ToggleSwitch, {
             checked: form?.enabled,
-            disabled,
+            disabled: disabled || form?.invalid,
             onChange: () => hub.toggleEnabled(),
             label: '自动代理状态',
             subtitle: form?.enabled ? '正在保护 DSH 网络连接' : '已停用，使用系统默认直连'
@@ -649,16 +673,18 @@ window.__ModuleLoader__.load({
             h('span', { style: { color: 'var(--dsw-alias-label-secondary, #8b949e)' } }, '检测来源：'),
             h('span', { style: { color: 'var(--dsw-alias-label-secondary, #8b949e)' } }, status.source)
           ) : null,
-          error ? h('p', { style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-state-error-primary, #f85149)' } }, error) : null
+          status?.message ? h('p', { style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-secondary, #8b949e)', lineHeight: 1.45 } }, status.message) : null,
+          ...(status?.warnings || []).map((text, index) => h('p', { key: index, style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-state-warn-primary, #d29922)', lineHeight: 1.45 } }, text)),
+          error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-state-error-primary, #f85149)' } }, error) : null
         ),
 
         // 快速操作按钮：立即检测 + 复制代理入口（去除重复的开关按钮）
         h('div', { style: { display: 'flex', gap: 8 } },
           h('button', {
             type: 'button',
-            disabled: busy || !status?.entry,
-            onClick: () => hub.refresh(),
-            style: { ...styles.button(busy || !status?.entry), flex: 1 }
+            disabled: busy || !form?.enabled,
+            onClick: () => { hub.refresh().catch(() => {}); },
+            style: { ...styles.button(busy || !form?.enabled), flex: 1 }
           }, busy ? '正在检测…' : '↻ 立即检测'),
           h('button', {
             type: 'button',
@@ -681,7 +707,7 @@ window.__ModuleLoader__.load({
               h('input', {
                 style: styles.input,
                 placeholder: '留空自动识别',
-                value: form?.manualProxy || '',
+                value: form?.manualProxy ?? '',
                 disabled,
                 onChange: e => controller.actions.edit('manualProxy', e.target.value)
               })
@@ -693,17 +719,18 @@ window.__ModuleLoader__.load({
                 type: 'number',
                 min: 5,
                 max: 300,
-                value: form?.interval || '10',
+                value: form?.interval ?? '10',
                 disabled,
                 onChange: e => controller.actions.edit('interval', e.target.value)
               })
             ),
+            form?.invalid ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-state-error-primary, #f85149)' } }, '请填写有效的本机 HTTP 代理地址及 5–300 秒的整数间隔。') : null,
             form?.dirty ? h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
               h('button', {
                 type: 'button',
-                disabled: form?.saving,
+                disabled: form?.saving || form?.invalid,
                 onClick: () => controller.actions.save(),
-                style: { ...styles.button(form?.saving), flex: 1, backgroundColor: 'var(--dsw-alias-brand-primary, #1f6feb)', color: '#fff' }
+                style: { ...styles.button(form?.saving || form?.invalid), flex: 1, backgroundColor: 'var(--dsw-alias-brand-primary, #1f6feb)', color: '#fff' }
               }, form?.saving ? '保存中…' : '保存设置'),
               h('button', {
                 type: 'button',
@@ -718,7 +745,7 @@ window.__ModuleLoader__.load({
         // 紧凑底部辅助提示
         h('div', { style: { padding: '4px 2px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: 'var(--dsw-alias-label-secondary, #8b949e)' } },
           h('span', null, '与侧边栏/底部栏/设置页实时同步'),
-          h('span', { style: { fontFamily: 'monospace', opacity: 0.7 } }, 'v1.0.6')
+          h('span', { style: { fontFamily: 'monospace', opacity: 0.7 } }, `v${VERSION}`)
         )
       );
     }
@@ -733,6 +760,7 @@ window.__ModuleLoader__.load({
 
       const { status, form } = snap;
       const theme = getStatusTheme(status?.phase, form?.enabled);
+      const canToggle = Boolean(form?.writable && !form?.saving && !form?.invalid);
 
       return h('div', {
         style: {
@@ -745,13 +773,14 @@ window.__ModuleLoader__.load({
           border: '1px solid var(--dsw-alias-border-l1, rgba(120, 120, 128, 0.18))',
           fontSize: 12,
           color: 'var(--dsw-alias-label-secondary, #8b949e)',
-          cursor: 'pointer',
+          cursor: canToggle ? 'pointer' : 'not-allowed',
+          opacity: canToggle ? 1 : 0.65,
           userSelect: 'none',
           lineHeight: '18px',
           transition: 'all 0.15s ease'
         },
-        title: '自动代理状态 - 点击切换启停',
-        onClick: () => hub.toggleEnabled()
+        title: canToggle ? '自动代理状态 - 点击切换启停' : (form?.invalid ? '请先在设置中修正无效配置' : '当前设置不可修改'),
+        onClick: () => { if (canToggle) hub.toggleEnabled(); }
       },
         h('span', {
           style: {
@@ -810,7 +839,8 @@ window.__ModuleLoader__.load({
               single: true,
               component: () => h(SidebarPanel, { hub, controller })
             });
-            ctx.effect(() => disposeTab, 'auto-proxy: betterSidebar tab');
+            const owner = typeof injected.effect === 'function' ? injected : ctx;
+            owner.effect(() => disposeTab, 'auto-proxy: betterSidebar tab');
           } catch (e) {
             console.warn('[dsh-plugin-auto-proxy] betterSidebar registration notice:', e);
           }
@@ -820,20 +850,20 @@ window.__ModuleLoader__.load({
       // 2. 注册 DSH 底部环境栏胶囊（conversation.composer.dock）
       if (ctx.slots && typeof ctx.slots.inject === 'function') {
         try {
-          ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+          ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
             name: 'conversation.composer.dock',
             id: 'dsh-plugin-auto-proxy:dock',
             order: 50,
             label: () => '自动代理'
-          }, () => h(ComposerDockPill, { hub, controller })));
+          }, () => h(ComposerDockPill, { hub, controller }))), 'auto-proxy: composer dock pill');
         } catch (e) {}
 
         // 3. 注册原生 DSH 右侧边栏备用槽位（sidebar.right.pane.tab）
         try {
-          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
             name: 'sidebar.right.pane.tab',
             key: 'dsh-plugin-auto-proxy'
-          }, () => h(SidebarPanel, { hub, controller })));
+          }, () => h(SidebarPanel, { hub, controller }))), 'auto-proxy: sidebar pane tab');
         } catch (e) {}
 
         // 4. 注册插件管理主配置卡片（plugins.bundle.config）——必须置于最后注册，保障单槽位测试契约

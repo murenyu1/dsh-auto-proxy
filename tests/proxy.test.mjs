@@ -159,15 +159,100 @@ test('修改检测间隔立即应用，不继续等待旧的长间隔，也不�
 });
 
 test('关闭时取消未完成检测，不会在后台重新连接或改写原生策略', async () => {
-  const { controller, events } = fixture({ probe: (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('cancel')), { once: true })) });
+  let relayCreated = 0;
+  const { controller, events } = fixture({
+    relayFactory: async () => { relayCreated++; return { url: 'http://127.0.0.1:45678', setUpstream: value => events.push(value), close: async () => events.push('close') }; },
+    probe: (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('cancel')), { once: true }))
+  });
   await controller.sync({ enabled: true });
   await new Promise(resolve => setImmediate(resolve));
   await controller.sync({ enabled: false });
   assert.equal(controller.snapshot().phase, 'disabled');
   assert.equal(events.includes('install'), false);
   assert.equal(events.includes('restore'), false);
-  assert.ok(events.includes('close'), '未接管时也必须关闭本机入口');
+  assert.equal(relayCreated, 0, '未探测到可用上游前不应提前打开本地中继端口');
   await controller.dispose();
+});
+
+test('已连通后后台巡检保持已连接状态并跳过冗余发现；上游失效时自动回退全量发现', async () => {
+  let scans = 0;
+  let upstreamOk = true;
+  let activeUpstream = 'http://127.0.0.1:7897';
+  const { controller, events } = fixture({
+    discovery: async () => {
+      scans++;
+      return [{ url: activeUpstream, source: 'test' }];
+    },
+    probe: async url => {
+      if (url === 'http://127.0.0.1:7897' && !upstreamOk) throw new Error('down');
+      return { status: 200 };
+    }
+  });
+  try {
+    await controller.sync({ enabled: true, interval: 5 }); await controller.pending;
+    assert.equal(scans, 1);
+    assert.equal(controller.snapshot().phase, 'connected');
+    // 模拟到达下一次后台巡检时间：健康时保持 connected、不重复触发 discovery
+    controller.nextCheck = 0;
+    const syncPromise = controller.sync({ enabled: true, interval: 5 });
+    assert.equal(controller.snapshot().phase, 'connected', '后台巡检期间不应闪烁为 checking');
+    await syncPromise; await controller.pending;
+    assert.equal(scans, 1, '当前上游健康时后台巡检不应重复执行全量 discovery');
+    // 模拟原端口失效、代理软件换端口到 7899：自动回退全量发现并热切换
+    upstreamOk = false;
+    activeUpstream = 'http://127.0.0.1:7899';
+    controller.nextCheck = 0;
+    await controller.sync({ enabled: true, interval: 5 }); await controller.pending;
+    assert.equal(scans, 2);
+    assert.equal(controller.snapshot().phase, 'connected');
+    assert.equal(controller.snapshot().upstream, 'http://127.0.0.1:7899');
+    assert.equal(events.filter(item => item === 'install').length, 1);
+  } finally { await controller.dispose(); }
+});
+
+test('启动代理变量警告在后续刷新中持续保留，且空 no_proxy 不遮蔽 NO_PROXY', async () => {
+  const prevLower = process.env.no_proxy;
+  const prevUpper = process.env.NO_PROXY;
+  let receivedNoProxy;
+  process.env.no_proxy = '';
+  process.env.NO_PROXY = 'internal.local';
+  const { controller } = fixture({
+    native: {
+      installProxyFromEnvironment: async env => {
+        receivedNoProxy = env.get('no_proxy')?.value;
+        return async () => {};
+      },
+      proxyRouteFor: () => ({ proxied: true, proxy: 'http://127.0.0.1:45678' }),
+      proxyEnvironmentForChild: () => ({ HTTPS_PROXY: 'http://127.0.0.1:9999' })
+    }
+  });
+  try {
+    await controller.sync({ enabled: true }); await controller.pending;
+    assert.equal(receivedNoProxy, 'internal.local');
+    assert.ok(controller.snapshot().warnings.some(text => text.includes('DSH 启动时已有代理变量')));
+    await controller.refresh();
+    assert.ok(controller.snapshot().warnings.some(text => text.includes('DSH 启动时已有代理变量')), '再次刷新后启动代理警告不能丢失');
+  } finally {
+    await controller.dispose();
+    if (prevLower === undefined) delete process.env.no_proxy; else process.env.no_proxy = prevLower;
+    if (prevUpper === undefined) delete process.env.NO_PROXY; else process.env.NO_PROXY = prevUpper;
+  }
+});
+
+test('macOS Clash Verge 发现包含 Library/Application Support 目录', async () => {
+  const tried = [];
+  const candidates = await discover({
+    platform: 'darwin',
+    env: {},
+    readFile: async file => {
+      tried.push(file);
+      if (file.includes('Application Support') && file.endsWith('clash-verge.yaml')) return 'mixed-port: 7897\n';
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    },
+    run: async () => ({ stdout: '' })
+  });
+  assert.ok(tried.some(file => file.includes('Application Support')));
+  assert.deepEqual(candidates, [{ url: 'http://127.0.0.1:7897', source: 'Clash Verge 配置' }]);
 });
 
 test('拒绝重复实例；配置错误或原生策略未生效时不宣称连接成功', async () => {
